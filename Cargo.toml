@@ -1,0 +1,28 @@
+[package]
+name = "ferrocord-plugin-timezones"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Ferrocord plugin: show each person's local time next to their messages"
+license = "MIT"
+publish = false
+
+[lib]
+name = "timezones"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ferrocord-plugin-sdk = { git = "https://github.com/FerroApps/Ferrocord", branch = "development" }
+
+[dev-dependencies]
+serde = "1"
+# Host-side check that the built module instantiates and answers hooks
+# under the documented limits (the app itself uses wasmi 2.x).
+wasmi = { version = "2.0.2", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

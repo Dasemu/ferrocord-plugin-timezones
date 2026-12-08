@@ -1,5 +1,6 @@
 //! What gets shown: badge text, tooltips and summaries (pure, host-testable).
 
+use crate::i18n::Lang;
 use crate::store::Entry;
 use crate::tz::{format_time, offset_label};
 
@@ -9,6 +10,7 @@ pub struct Style {
     pub h12: bool,
     /// Current time instead of the time the message was sent.
     pub show_current: bool,
+    pub lang: Lang,
 }
 
 /// `(badge text, tooltip)` for a message sent at `sent_ms` by `entry`.
@@ -17,33 +19,29 @@ pub fn badge(entry: &Entry, sent_ms: u64, now_ms: u64, style: Style) -> (String,
     let l = entry.zone.at(at);
     let text = format!("\u{1F552} {}", format_time(l.minute_of_day, style.h12));
     let who = if entry.name.is_empty() {
-        "Their"
+        style.lang.their()
     } else {
         &entry.name
     };
-    let when = if style.show_current {
-        "time now"
-    } else {
-        "time when sent"
-    };
-    let tooltip = format!(
-        "{who}: {when}. {} ({}{})",
-        entry.zone.name(),
-        offset_label(l.offset_min),
-        if l.dst { ", DST" } else { "" },
+    let tooltip = style.lang.badge_tooltip(
+        who,
+        style.show_current,
+        &entry.zone.name(),
+        &offset_label(l.offset_min),
+        l.dst,
     );
     (text, tooltip)
 }
 
 /// "It's 03:12 for Ana".
-pub fn its_time(entry: &Entry, now_ms: u64, h12: bool) -> String {
+pub fn its_time(entry: &Entry, now_ms: u64, h12: bool, lang: Lang) -> String {
     let t = format_time(entry.zone.at(now_ms).minute_of_day, h12);
     let who = if entry.name.is_empty() {
-        "them"
+        lang.them()
     } else {
         &entry.name
     };
-    format!("It's {t} for {who}")
+    lang.its_time(&t, who)
 }
 
 /// Cuts `s` to `max` characters, ending with an ellipsis when cut.
@@ -63,6 +61,7 @@ pub fn summary<'a>(
     now_ms: u64,
     h12: bool,
     max: usize,
+    lang: Lang,
 ) -> String {
     let mut items: Vec<String> = entries
         .map(|e| {
@@ -74,7 +73,7 @@ pub fn summary<'a>(
         })
         .collect();
     if items.is_empty() {
-        return "No timezones saved. Use /tz set @user <zone>".into();
+        return lang.empty_list().into();
     }
     items.sort_by_key(|s| s.to_lowercase());
     let total = items.len();
@@ -94,7 +93,7 @@ pub fn summary<'a>(
         shown += 1;
     }
     if shown < total {
-        out.push_str(&format!(" (+{} more)", total - shown));
+        out.push_str(&lang.more(total - shown));
     }
     truncate(&out, max)
 }
@@ -136,6 +135,25 @@ mod tests {
     }
 
     #[test]
+    fn spanish_text() {
+        let e = entry("Europe/Madrid", "Ana");
+        let (_, tip) = badge(
+            &e,
+            T,
+            0,
+            Style {
+                lang: Lang::Es,
+                ..Style::default()
+            },
+        );
+        assert!(tip.starts_with("Ana: hora al enviar."), "{tip}");
+        assert_eq!(its_time(&e, T, false, Lang::Es), "Son las 03:12 para Ana");
+        let two = [entry("UTC", "Zed"), entry("UTC", "Amy")];
+        assert!(summary(two.iter(), T, false, 19, Lang::Es).contains("más)"));
+        assert!(summary(std::iter::empty(), T, false, 200, Lang::Es).starts_with("No hay zonas"));
+    }
+
+    #[test]
     fn badge_12h_and_fixed_offset() {
         let e = entry("UTC+5:30", "");
         let (text, tip) = badge(
@@ -145,6 +163,7 @@ mod tests {
             Style {
                 h12: true,
                 show_current: false,
+                lang: Lang::En,
             },
         );
         assert_eq!(text, "\u{1F552} 6:42 AM");
@@ -158,14 +177,17 @@ mod tests {
     #[test]
     fn time_sentence() {
         assert_eq!(
-            its_time(&entry("Europe/Madrid", "Ana"), T, false),
+            its_time(&entry("Europe/Madrid", "Ana"), T, false, Lang::En),
             "It's 03:12 for Ana"
         );
         assert_eq!(
-            its_time(&entry("Europe/Madrid", "Ana"), T, true),
+            its_time(&entry("Europe/Madrid", "Ana"), T, true, Lang::En),
             "It's 3:12 AM for Ana"
         );
-        assert_eq!(its_time(&entry("UTC", ""), T, false), "It's 01:12 for them");
+        assert_eq!(
+            its_time(&entry("UTC", ""), T, false, Lang::En),
+            "It's 01:12 for them"
+        );
     }
 
     #[test]
@@ -173,12 +195,15 @@ mod tests {
         let es: Vec<Entry> = (0..60)
             .map(|i| entry("UTC", &format!("User{i:02}")))
             .collect();
-        let s = summary(es.iter(), T, false, 200);
+        let s = summary(es.iter(), T, false, 200, Lang::En);
         assert!(s.chars().count() <= 200, "{s}");
         assert!(s.contains("more)"), "{s}");
         let few = [entry("UTC", "Zed"), entry("Asia/Tokyo", "Amy")];
-        assert_eq!(summary(few.iter(), T, false, 200), "Amy 10:12, Zed 01:12");
-        assert!(summary(std::iter::empty(), T, false, 200).starts_with("No timezones"));
+        assert_eq!(
+            summary(few.iter(), T, false, 200, Lang::En),
+            "Amy 10:12, Zed 01:12"
+        );
+        assert!(summary(std::iter::empty(), T, false, 200, Lang::En).starts_with("No timezones"));
         assert_eq!(truncate("abcdef", 4), "abc\u{2026}");
     }
 }

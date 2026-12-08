@@ -1,5 +1,7 @@
 //! Parsing of `/tz` and `/time` arguments (pure, host-testable).
 
+use crate::i18n::Lang;
+
 /// Who a command refers to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserRef {
@@ -21,15 +23,31 @@ pub enum Cmd {
     },
     /// `/time [@user]`
     Time(Option<UserRef>),
-    /// Usage problem; the text is the toast.
-    Usage(&'static str),
+    /// Usage problem; its text is the toast.
+    Usage(Usage),
 }
 
-pub const USAGE_TZ: &str =
-    "Usage: /tz set @user <zone> | me <zone> | del @user | list. Zone: Europe/Madrid or UTC+5:30";
-pub const USAGE_SET: &str = "Usage: /tz set @user <zone>, e.g. /tz set @Ana Europe/Madrid";
-pub const USAGE_DEL: &str = "Usage: /tz del @user";
-pub const USAGE_ME: &str = "Usage: /tz me <zone>, e.g. /tz me America/New_York";
+/// Which usage line to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Usage {
+    Tz,
+    Set,
+    Del,
+    Me,
+    Time,
+}
+
+impl Usage {
+    pub fn text(self, lang: Lang) -> &'static str {
+        match self {
+            Usage::Tz => lang.usage_tz(),
+            Usage::Set => lang.usage_set(),
+            Usage::Del => lang.usage_del(),
+            Usage::Me => lang.usage_me(),
+            Usage::Time => lang.usage_time(),
+        }
+    }
+}
 
 /// The first user reference in `s` and the text after it.
 ///
@@ -71,23 +89,23 @@ pub fn parse_tz(args: &str) -> Cmd {
     match sub.to_ascii_lowercase().as_str() {
         "set" => match parse_user_ref(rest) {
             Some((u, zone)) if !zone.is_empty() => Cmd::Set(u, zone.to_owned()),
-            _ => Cmd::Usage(USAGE_SET),
+            _ => Cmd::Usage(Usage::Set),
         },
         "me" | "self" => {
             if rest.is_empty() {
-                Cmd::Usage(USAGE_ME)
+                Cmd::Usage(Usage::Me)
             } else {
                 Cmd::Me(rest.to_owned())
             }
         }
         "del" | "delete" | "remove" | "rm" | "clear" => match parse_user_ref(rest) {
             Some((u, _)) => Cmd::Del(u),
-            None => Cmd::Usage(USAGE_DEL),
+            None => Cmd::Usage(Usage::Del),
         },
         "list" | "ls" => Cmd::List {
             insert: matches!(rest.to_ascii_lowercase().as_str(), "insert" | "paste"),
         },
-        _ => Cmd::Usage(USAGE_TZ),
+        _ => Cmd::Usage(Usage::Tz),
     }
 }
 
@@ -99,7 +117,7 @@ pub fn parse_time(args: &str) -> Cmd {
     }
     match parse_user_ref(args) {
         Some((u, _)) => Cmd::Time(Some(u)),
-        None => Cmd::Usage("Usage: /time @user"),
+        None => Cmd::Usage(Usage::Time),
     }
 }
 
@@ -162,13 +180,16 @@ mod tests {
             parse_tz("SET @Ana UTC+5:30"),
             Cmd::Set(UserRef::Name("Ana".into()), "UTC+5:30".into())
         );
-        assert_eq!(parse_tz("set <@123456789012345678>"), Cmd::Usage(USAGE_SET));
-        assert_eq!(parse_tz("set"), Cmd::Usage(USAGE_SET));
+        assert_eq!(
+            parse_tz("set <@123456789012345678>"),
+            Cmd::Usage(Usage::Set)
+        );
+        assert_eq!(parse_tz("set"), Cmd::Usage(Usage::Set));
         assert_eq!(
             parse_tz("me America/New_York"),
             Cmd::Me("America/New_York".into())
         );
-        assert_eq!(parse_tz("me"), Cmd::Usage(USAGE_ME));
+        assert_eq!(parse_tz("me"), Cmd::Usage(Usage::Me));
         assert_eq!(
             parse_tz("del <@123456789012345678>"),
             Cmd::Del(UserRef::Id(ID))
@@ -177,11 +198,11 @@ mod tests {
             parse_tz("remove @Ana"),
             Cmd::Del(UserRef::Name("Ana".into()))
         );
-        assert_eq!(parse_tz("del"), Cmd::Usage(USAGE_DEL));
+        assert_eq!(parse_tz("del"), Cmd::Usage(Usage::Del));
         assert_eq!(parse_tz("list"), Cmd::List { insert: false });
         assert_eq!(parse_tz("list insert"), Cmd::List { insert: true });
-        assert_eq!(parse_tz(""), Cmd::Usage(USAGE_TZ));
-        assert_eq!(parse_tz("nonsense"), Cmd::Usage(USAGE_TZ));
+        assert_eq!(parse_tz(""), Cmd::Usage(Usage::Tz));
+        assert_eq!(parse_tz("nonsense"), Cmd::Usage(Usage::Tz));
     }
 
     #[test]

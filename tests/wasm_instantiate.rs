@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use ferrocord_plugin_sdk::abi::{
-    self, CommandInput, DecorateReq, Event, LoadInfo, MessageInfo, SettingValue, TextReq, hook, op,
+    self, CommandInput, DecorateReq, Event, LoadInfo, MessageInfo, SelfUser, SettingValue, TextReq,
+    UserInfo, UserLookupReq, UsersResult, hook, op,
 };
 use wasmi::{
     Caller, Config, Engine, Extern, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
@@ -28,6 +29,7 @@ struct Host {
     decorated: Vec<DecorateReq>,
     toasts: Vec<String>,
     inserts: Vec<String>,
+    lookups: Vec<UserLookupReq>,
 }
 
 fn wasm_path() -> Option<PathBuf> {
@@ -64,6 +66,17 @@ fn handle(h: &mut Host, op_id: i32, input: &[u8]) -> Result<Vec<u8>, i32> {
         op::KV_SET => {
             let k: abi::KvSetReq = abi::decode(input).map_err(|_| -2)?;
             h.kv.insert(k.key, k.value);
+        }
+        op::SELF_USER => {
+            return abi::encode(&Some(SelfUser {
+                id: 222_222_222_222_222_222,
+                name: "Me".into(),
+            }))
+            .map_err(|_| -2);
+        }
+        op::LOOKUP_USERS => {
+            h.lookups.push(abi::decode(input).map_err(|_| -2)?);
+            return abi::encode(&77u64).map_err(|_| -2);
         }
         op::LOG => {}
         _ => return Err(-1), // DENIED: the manifest grants nothing else
@@ -190,6 +203,8 @@ fn built_module_runs_under_the_documented_limits() {
             api_version: 1,
             plugin_id: "timezones".into(),
             settings,
+            locale: "en".into(),
+            self_user_id: Some(222_222_222_222_222_222),
         },
         LOAD_FUEL,
     );
@@ -212,6 +227,14 @@ fn built_module_runs_under_the_documented_limits() {
         ..Default::default()
     };
 
+    // /tz me works before any message, from the id given at load.
+    p.hook(hook::COMMAND, &cmd("me Asia/Tokyo"), COMMAND_FUEL);
+    assert!(
+        p.store.data().toasts.last().unwrap().contains("Asia/Tokyo"),
+        "{:?}",
+        p.store.data().toasts
+    );
+
     p.hook(
         hook::EVENT,
         &Event::MessageCreate {
@@ -219,12 +242,27 @@ fn built_module_runs_under_the_documented_limits() {
         },
         EVENT_FUEL,
     );
+    // An unseen person is looked up first; the zone is set on the answer.
     let used = p.hook(
         hook::COMMAND,
         &cmd(&format!("set <@{ana}> Europe/Madrid")),
         COMMAND_FUEL,
     );
     assert!(used < COMMAND_FUEL / 10, "command used {used}");
+    assert_eq!(p.store.data().lookups[0].user_ids, vec![ana]);
+    p.hook(
+        hook::USERS,
+        &UsersResult {
+            request_id: 77,
+            guild_id: None,
+            users: vec![UserInfo {
+                id: ana,
+                name: "Ana".into(),
+                ..Default::default()
+            }],
+        },
+        COMMAND_FUEL,
+    );
     assert!(
         p.store
             .data()
@@ -247,9 +285,31 @@ fn built_module_runs_under_the_documented_limits() {
         },
         EVENT_FUEL,
     );
-    assert!(used < EVENT_FUEL / 10, "history used {used}");
-    let last = p.store.data().decorated.last().unwrap();
-    assert_eq!(last.decorations[0].text, "\u{1F552} 03:12");
+    // Every message of the page is badged here (both authors have a zone).
+    assert!(used < EVENT_FUEL / 5, "history used {used}");
+    let d = &p.store.data().decorated;
+    let ana_badge = d.iter().rev().find(|r| r.message_id == 58).unwrap();
+    assert_eq!(ana_badge.decorations[0].text, "\u{1F552} 03:12");
+    let me_badge = d.iter().rev().find(|r| r.message_id == 59).unwrap();
+    assert_eq!(me_badge.decorations[0].text, "\u{1F552} 10:12");
+
+    // An edit re-draws the badge from the event's author.
+    let before = p.store.data().decorated.len();
+    p.hook(
+        hook::EVENT,
+        &Event::MessageUpdate {
+            id: 10,
+            channel_id: 1,
+            content: Some("edited".into()),
+            old_content: None,
+            author_id: Some(ana),
+            author_name: Some("Ana".into()),
+            guild_id: None,
+            mine: false,
+        },
+        EVENT_FUEL,
+    );
+    assert_eq!(p.store.data().decorated.len(), before + 1);
 
     let t = CommandInput {
         name: "time".into(),

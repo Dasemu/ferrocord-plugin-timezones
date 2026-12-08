@@ -18,6 +18,20 @@ pub struct Entry {
     pub name: String,
 }
 
+impl Entry {
+    /// A real display name (not empty, not the old "user <id>" placeholder).
+    pub fn has_name(&self) -> bool {
+        let n = self.name.as_str();
+        if n.is_empty() {
+            return false;
+        }
+        let rest = n
+            .strip_prefix("user ")
+            .or_else(|| n.strip_prefix("usuario "));
+        !rest.is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Zones {
     entries: Vec<Entry>,

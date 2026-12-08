@@ -1,11 +1,11 @@
 id = "timezones"
 name = "Timezones"
-version = "1.0.0"
+version = "1.1.0"
 author = "Dasemu"
 description = "Remember where people live and see their local time next to their messages."
 api_version = 1
 permissions = ["read_messages", "decorations", "storage", "composer"]
-events = ["message_create", "history"]
+events = ["message_create", "message_update", "history"]
 
 [[settings]]
 key = "show_current"

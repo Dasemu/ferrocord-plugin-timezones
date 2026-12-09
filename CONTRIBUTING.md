@@ -17,5 +17,5 @@ Issues and pull requests are welcome.
 - Never send messages without an explicit user action, and never store more
   about people than a user id, a display name and a zone.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
-- Bump `version` in both `Cargo.toml` and `plugin.toml` and add a CHANGELOG entry
-  for releases; tag `vX.Y.Z` to publish.
+- Branch from `development` as `feat/*` or `fix/*` and open the PR against `development`.
+  The version is bumped automatically (see the Git workflow section in `CLAUDE.md`), never by hand.
